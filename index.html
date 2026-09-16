@@ -2564,8 +2564,9 @@ async function doPontajIn(){
   }
 }
 
+let pontajOutPending=false;
 async function doPontajOut(){
-  if(document.getElementById('btnOut').disabled)return;
+  if(pontajOutPending)return;
   const active=getMyActivePontaj();if(!active)return;
   const now=new Date();
   const time=now.toTimeString().slice(0,5);
@@ -2573,6 +2574,7 @@ async function doPontajOut(){
   const dur=calcDurCross(active.date,active.inTime,toSLocal(now),time);
   // If active came from localStorage fallback, find real id
   const activeId=active.id;
+  pontajOutPending=true;
   document.getElementById('btnOut').disabled=true;
   try{
     const outDate=toSLocal(new Date());
@@ -2596,7 +2598,8 @@ async function doPontajOut(){
         if(verify.pontaje){const saved=verify.pontaje.find(p=>String(p.id)===String(activeId));if(!saved||saved.outTime!==time)toast('⚠ Ieșirea nu a fost confirmată la verificare. Reîncarcă datele.','err');}
       }catch{}
     },3000);
-  }catch(e){toast('⚠ Eroare: '+e.message,'err');document.getElementById('btnOut').disabled=false;}
+  }catch(e){toast('⚠ Eroare: '+e.message,'err');}
+  finally{pontajOutPending=false;document.getElementById('btnOut').disabled=false;}
 }
 
 // ── CONDICĂ ADMIN ─────────────────────────────────────────────
