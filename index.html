@@ -588,7 +588,7 @@ code{background:var(--sur3);padding:1px 5px;border-radius:3px;font-size:12px;}
       <div class="phead"><div class="ptitle">✍️ Cerere concediu nouă</div><div class="psub">Turele sunt detectate automat din programul echipei tale</div></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;max-width:960px" id="newLeaveGrid">
         <div class="card">
-          <div style="font-size:12px;color:var(--mut);margin-bottom:14px;line-height:1.6;background:var(--sur2);border-radius:8px;padding:10px">
+          <div id="leaveRule" style="font-size:12px;color:var(--mut);margin-bottom:14px;line-height:1.6;background:var(--sur2);border-radius:8px;padding:10px">
             ℹ️ <strong style="color:var(--txt)">Regulă:</strong> <span style="color:var(--day)">☀ Zi</span> = 1 zi &nbsp;|&nbsp; <span style="color:var(--ngt)">🌙 Noapte</span> = 2 zile (sau 1 dacă ziua ieșirii e sărbătoare legală) &nbsp;|&nbsp; <span style="color:var(--fre)">Liber / Sărbătoare</span> = 0 zile
           </div>
           <div class="fgrid" style="gap:16px">
@@ -642,7 +642,7 @@ code{background:var(--sur3);padding:1px 5px;border-radius:3px;font-size:12px;}
     <div class="page" id="page-aTeams">
       <div class="phead"><div class="ptitle">🔄 Echipe &amp; Ture</div><div class="psub">Configurare cicluri, membrii și ture</div></div>
       <div style="margin-bottom:16px"><button class="btn bac" onclick="openTeamMod()">+ Echipă nouă</button></div>
-      <div class="tgrid" id="teamsGrid"></div>
+      <div id="plan27" style="margin-bottom:18px"></div><div class="tgrid" id="teamsGrid"></div>
       <div class="card"><div class="ctitle" id="whiteCardTitle">Team White — Program Luni–Vineri</div><div id="whiteM"></div></div>
     </div>
 
@@ -899,14 +899,29 @@ const CYCLE=['D','N','F','F'];
 const EPOCH=new Date(2026,4,18);
 const TEAM_OFF={'1':3,'2':1,'3':0,'4':2};
 
+// The three new teams are distinct from the historical four.
+const slots={S1:['06:00','14:00','#f5e6d3','#211808'],S2:['14:00','22:00','#ffc49b','#311c10'],S3:['22:00','06:00','#374151','#fff']};
+function shiftGroup(t){
+ const m=/^(?:Team |Echipa )?([ABC])$/i.exec(String(t?.name||t?.id||'').trim());
+ return m?m[1].toUpperCase():null;
+}
+function rota(t,date){
+ const group=shiftGroup(t);
+ if(!group||!t?.rotating2027)return null;
+ if(date.getFullYear()<2027||[0,6].includes(date.getDay())||isHoliday(date))return 'F';
+ const week=Math.floor((Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())-Date.UTC(2027,0,4))/604800000);
+ return 'S'+(1+('BCA'.indexOf(group)-week%3+3)%3);
+}
 function getShift(team,dateObj){
+ const result=rota(team,new Date(dateObj));
+ if(result)return result;
   const d=new Date(dateObj);d.setHours(0,0,0,0);
   if(team.refDate){const r=new Date(team.refDate);r.setHours(0,0,0,0);return CYCLE[((Math.round((d-r)/86400000)%4)+4)%4];}
   const e=new Date(EPOCH);e.setHours(0,0,0,0);
   const diff=Math.round((d-e)/86400000);
   return CYCLE[((diff+(TEAM_OFF[team.id]||0))%4+4)%4];
 }
-function lvShift(d){const dw=new Date(d).getDay();return(dw===0||dw===6)?'F':'LV';}
+function lvShift(d){if(new Date(d).getFullYear()>=2027&&isHoliday(d))return "F";const dw=new Date(d).getDay();return(dw===0||dw===6)?'F':'LV';}
 
 // ═══════════════════════════════════════════════════
 //  STATE
@@ -948,6 +963,7 @@ async function gsGet(action,params={}){
   const res=await fetch(url,{cache:'no-store'});
   if(!res.ok)throw new Error('Eroare HTTP '+res.status);
   const result=await res.json();
+  if(action==="loadAll"&&Array.isArray(result?.teams)&&Array.isArray(result?.users))applyRoster(result);
   if(!result||result.ok===false||result.error)throw new Error(result?.error||'Răspuns invalid');
   return result;
 }
@@ -974,7 +990,7 @@ async function init(){
     // If GS fails, try localStorage fallback
     const localData=localStorage.getItem('itc_data');
     if(localData){
-      try{const d=JSON.parse(localData);users=d.users||[];teams=d.teams||defaultTeams();leaves=d.leaves||[];pontaje=d.pontaje||[];console.log('[Cache fallback] pontaje:',pontaje.length);}catch{}
+      try{const d=applyRoster(JSON.parse(localData));users=d.users||[];teams=d.teams||defaultTeams();leaves=d.leaves||[];pontaje=d.pontaje||[];console.log('[Cache fallback] pontaje:',pontaje.length);}catch{}
       showLoginScreen();
       toast('⚠ Offline — date locale. Reconectează-te la internet.','err');
     }else{
@@ -1166,7 +1182,106 @@ const DRO=['Dum','Lun','Mar','Mie','Joi','Vin','Sâm'];
 function pd(s){const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d);}
 function toS(d){return d.toISOString().slice(0,10);}
 function toSLocal(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
-function getTeam(tid){return teams.find(t=>t.id===tid);}
+function getTeam(tid){return teams.find(t=>String(t.id)===String(tid));}
+const cutover='2027-01-01';
+function plan2027(list=teams){return list.find(t=>t.id==='A'&&Array.isArray(t.itc2027))?.itc2027}
+function plannedUser(u,day,list=teams){
+ if(!u||day<cutover||u.role==='admin'||u.applied2027)return u;
+ const item=plan2027(list)?.find(m=>String(m.id)===String(u.id));
+ if(!item)return u;
+ const previous={until:cutover,team:u.team,type:u.type};
+ return {...u,team:item.team,type:item.team==='white'?'lv':'shift',isLeader:item.lead,
+  applied2027:true,teamHistory:[...(u.teamHistory||[]),previous]};
+}
+function applyRoster(data,day=toSLocal(new Date())){
+ if(data?.users&&data.teams&&plan2027(data.teams)&&day>=cutover)
+    data.users=data.users.map(u=>plannedUser(u,day,data.teams));
+ return data;
+}
+function rosterPanel(){
+ const panel=document.getElementById('plan27');
+ panel.replaceChildren();
+ if(!isSuperAdmin())return;
+ const plan=plan2027();
+ const title=document.createElement('h3');
+ title.textContent='Program din 1 ianuarie 2027';
+ panel.append(title);
+ const info=document.createElement('p');panel.append(info);
+ info.textContent='S1 06–14 · S2 14–22 · S3 22–06 · Team White 08–17';
+ if(plan){
+  const summary=document.createElement('p');
+  summary.textContent='Repartizare salvată. '+['A','B','C','white'].map(k=>k+' · '+plan.filter(m=>m.team===k).length).join('   /   ');
+  panel.append(summary);return;
+ }
+ const picker=document.createElement('input');picker.type='file';picker.accept='.json';picker.className='fmi';
+ const preview=document.createElement('div');panel.append(picker,preview);
+ picker.onchange=async()=>{
+  preview.replaceChildren();
+  if(!picker.files[0])return;
+  try{
+   const list=JSON.parse(await picker.files[0].text());
+   if(!Array.isArray(list)||list.length!==29||!list.every(m=>typeof m?.name==='string'&&['A','B','C','white'].includes(m.team)&&typeof m.lead==='boolean'))throw Error('Fișier de repartizare invalid.');
+   const eligible=users.filter(u=>u.role!=='admin');
+   const norm=x=>String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().split(/[^a-z]+/).filter(Boolean);
+   const fields=list.map(m=>{
+    const row=document.createElement('div');row.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0';
+    const label=document.createElement('span');label.style.cssText='flex:1;min-width:190px;font-size:13px';
+    label.textContent=m.team+' · '+m.name+(m.lead?' · șef de tură':'');
+    const sel=document.createElement('select');sel.className='fms';sel.style.maxWidth='100%';
+    sel.add(new Option('Alege contul',''));
+    for(const u of eligible)sel.add(new Option(u.name+' · '+u.user,String(u.id)));
+    const matches=eligible.filter(u=>norm(m.name).every(v=>norm(u.name).includes(v)));
+    if(matches.length===1)sel.value=String(matches[0].id);
+    if(m.team==='white'){
+     sel.add(new Option('Păstrează contul existent','-'));
+     if(!matches.length&&users.some(u=>u.role==='admin'&&norm(m.name).every(v=>norm(u.name).includes(v))))sel.value='-';
+    }
+    row.append(label,sel);preview.append(row);return sel;
+   });
+   const button=document.createElement('button');button.className='btn bac';button.textContent='Salvează repartizarea de la 1 ianuarie';
+   preview.append(button);
+   button.onclick=async()=>{
+    if(!isSuperAdmin())return;
+    button.disabled=true;
+    try{
+     const ids=fields.map(f=>f.value);
+     const items=list.map((m,i)=>({id:ids[i],team:m.team,lead:m.lead})).filter(m=>m.id!=='-');
+     if(ids.includes('')||new Set(items.map(m=>m.id)).size!==items.length)throw Error('Verifică persoanele lipsă sau dublate.');
+     const fresh=await gsGet('loadAll');
+     if(plan2027(fresh.teams)||JSON.stringify(fresh.teams)!==JSON.stringify(teams))throw Error('Echipe modificate. Reîncarcă pagina.');
+     if(fresh.teams.some(t=>shiftGroup(t)||['A','B','C'].includes(t.id)))throw Error('Există deja o echipă A, B sau C. Verifică configurația.');
+     if(items.some(m=>!fresh.users.some(u=>u.role!=='admin'&&String(u.id)===m.id&&u.name===eligible.find(a=>String(a.id)===m.id)?.name)))throw Error('Conturi modificate. Reîncarcă pagina.');
+     for(const [k,n] of [['A',5],['B',6],['C',5]]){
+      const team=items.filter(m=>m.team===k);
+      if(team.length!==n||team.filter(m=>m.lead).length!==1)throw Error('Verifică efectivul și șefii de tură.');
+     }
+     if(items.some(m=>m.team==='white'&&m.lead))throw Error('Șef de tură invalid.');
+     if(!confirm('Ai verificat fiecare cont și cei trei șefi de tură? Se adaugă echipele A, B, C. Conturile nealocate rămân neschimbate.'))return;
+     const extra=['A','B','C'].map(id=>({id,name:'Echipa '+id,type:'shift',rotating2027:true,note:'',refDate:null}));
+     extra[0].itc2027=items;
+     await gsCall({action:'saveTeams',teams:[...fresh.teams,...extra]});
+     const check=await gsGet('loadAll');
+     if(JSON.stringify(plan2027(check.teams))!==JSON.stringify(items))throw Error('Nu am putut verifica salvarea. Reîncarcă înainte de a reîncerca.');
+     teams=check.teams;users=check.users;cacheLocal();renderATeams();populateCalSel();toast('Repartizare salvată.','ok');
+    }catch(e){toast(e.message,'err')}finally{button.disabled=false}
+   };
+  }catch(e){preview.textContent=e.message}
+ };
+}
+
+function rosterAt(u,day){
+ u=plannedUser(u,day);
+ if(!u)return null;
+ const later=(u.teamHistory||[]).filter(v=>v.until>day).sort((a,b)=>a.until.localeCompare(b.until))[0];
+ return later||u;
+}
+function shortSchedule(p,u){
+ const prior=rosterAt(u,p.date);
+ const id=String(p.team||prior?.team||'');
+ if(id==='white'||id==='admin')return true;
+ if(id)return p.date>=cutover&&!!getTeam(id)?.rotating2027;
+ return prior?.type==='lv'||prior?.type==='admin';
+}
 
 // ── SĂRBĂTORI LEGALE ROMÂNIA ──────────────────────────────────
 const HOLIDAYS_RO = {
@@ -1176,7 +1291,7 @@ const HOLIDAYS_RO = {
   variable: {
     2025: ['04-18','04-21','06-08','06-09'],
     2026: ['04-03','04-06','05-30','06-01'],
-    2027: ['04-23','04-26','06-13','06-14'],
+    2027: ['01-06','01-07','04-30','05-02','05-03','06-20','06-21'],
     2028: ['04-14','04-17','06-02','06-03'],
   }
 };
@@ -1207,7 +1322,7 @@ function getHolidayName(dateObj){
   const varNames={
     2025:{'04-18':'Vinerea Mare','04-21':'Paști','06-08':'Rusalii','06-09':'Rusalii'},
     2026:{'04-03':'Vinerea Mare','04-06':'Paști','05-30':'Rusalii','06-01':'Rusalii/Ziua Copilului'},
-    2027:{'04-23':'Vinerea Mare','04-26':'Paști','06-13':'Rusalii','06-14':'Rusalii'},
+    2027:{'01-06':'Bobotează','01-07':'Sf. Ioan','04-30':'Vinerea Mare','05-02':'Paști','05-03':'Paști','06-20':'Rusalii','06-21':'Rusalii'},
     2028:{'04-14':'Vinerea Mare','04-17':'Paști','06-02':'Rusalii','06-03':'Rusalii'},
   };
   return(varNames[yyyy]||{})[mmdd]||'Sărbătoare legală';
@@ -1226,6 +1341,7 @@ function uShift(u,dateObj){
   const ls=lvStat(u.id,dstr);
   if(ls==='Approved')return'LEAVE';
   if(ls==='Pending')return'PEND';
+  u=rosterAt(u,dstr);
   if(u.type==='lv'||u.type==='admin')return lvShift(dateObj);
   const t=getTeam(u.team);if(!t)return'F';
   return getShift(t,dateObj);
@@ -1238,12 +1354,14 @@ function usedDays(uid){return leaves.filter(r=>String(r.uid)===String(uid)&&r.st
 function remDays(u){return u.leaveDays-usedDays(u.id);}
 
 function chip(s){
+ if(s==='LV'&&new Date().getFullYear()>=2027)return '<span class="chip cLV">08:00–17:00</span>';
+ if(slots[s])return '<span class="chip" style="background:'+slots[s][2]+';color:'+slots[s][3]+'">'+shiftLbl(s)+'</span>';
   const m={D:'<span class="chip cD">☀ Zi</span>',N:'<span class="chip cN">🌙 Noapte</span>',F:'<span class="chip cF">Liber</span>',LV:'<span class="chip cLV">L-V</span>',LEAVE:'<span class="chip cLEAVE">Concediu</span>',PEND:'<span class="chip cPEND">Cerere</span>'};
   return m[s]||'';
 }
-function shiftLbl(s){return{D:'☀️ Zi',N:'🌙 Noapte',F:'💤 Liber',LV:'📋 L-V',LEAVE:'🏖 Concediu',PEND:'⏳ Cerere'}[s]||'—';}
+function shiftLbl(s){if(slots[s])return s+" · "+slots[s][0]+"–"+slots[s][1];return{D:'☀️ Zi',N:'🌙 Noapte',F:'💤 Liber',LV:'📋 L-V',LEAVE:'🏖 Concediu',PEND:'⏳ Cerere'}[s]||'—';}
 
-function shiftColLabel(shiftT){
+function shiftColLabel(shiftT){if(shiftT==='S8')return 'Schimburi · 8 ore';
   // Display shift type in leave table/requests
   if(!shiftT||shiftT==='LV')return'<span class="chip cLV">L-V</span>';
   if(shiftT==='D')return'<span class="chip cD">☀ Zi</span>';
@@ -1404,7 +1522,7 @@ function renderOverview(){
         if(u.type==='shift'&&t){
           const sd=pd(r.start),ed=pd(r.end);
           const tmp=new Date(sd);let dC=0,nC=0;
-          while(tmp<=ed){const s=getShift(t,tmp);if(s==='D')dC++;else if(s==='N')nC++;tmp.setDate(tmp.getDate()+1);}
+          while(tmp<=ed){const s=getShift(t,tmp);if(s==='D'||s==='S1'||s==='S2')dC++;else if(s==='N'||s==='S3')nC++;tmp.setDate(tmp.getDate()+1);}
           if(dC>0&&nC>0)shiftInfo=`<span class="chip cD" style="font-size:9px">Zi×${dC}</span> <span class="chip cN" style="font-size:9px">Noapte×${nC}</span>`;
           else if(dC>0)shiftInfo=`<span class="chip cD" style="font-size:9px">Zi×${dC}</span>`;
           else if(nC>0)shiftInfo=`<span class="chip cN" style="font-size:9px">Noapte×${nC}</span>`;
@@ -1438,11 +1556,11 @@ function renderTeamStatusToday(){
   if(!tsEl)return;
   const today=new Date();today.setHours(0,0,0,0);
   const todayS=toSLocal(today);
-  const shiftTeams=scopedTeams().filter(t=>t.type==='shift');
+  const shiftTeams=scopedTeams().filter(t=>t.type==='shift'&&(!plan2027()||(toSLocal(new Date())>=cutover?shiftGroup(t):!shiftGroup(t))));
   tsEl.innerHTML=shiftTeams.map(t=>{
     const sh=getShift(t,today);
-    const shc={D:'var(--day)',N:'var(--ngt)',F:'var(--fre)'}[sh]||'var(--mut)';
-    const shl={D:'☀️ Zi',N:'🌙 Noapte',F:'💤 Liber'}[sh]||'—';
+    const shc={S1:'var(--txt)',S2:'var(--txt)',S3:'var(--txt)',D:'var(--day)',N:'var(--ngt)',F:'var(--fre)'}[sh]||'var(--mut)';
+    const shl=shiftLbl(sh);
     const tCls={'1':'t1','2':'t2','3':'t3','4':'t4'}[t.id]||'tX';
     const mbs=users.filter(u=>u.team===t.id&&u.role!=='admin');
     const onLeaveMbs=mbs.filter(u=>lvStat(u.id,todayS)==='Approved');
@@ -1529,6 +1647,11 @@ function populateCalSel(){
 function calPrev(){calM--;if(calM<0){calM=11;calY--;}renderCal();}
 function calNext(){calM++;if(calM>11){calM=0;calY++;}renderCal();}
 function renderCal(){
+ const lg=document.querySelector('#page-cal .legend');
+ if(lg){
+  if(!lg.dataset.classic)lg.dataset.classic=lg.innerHTML;
+  lg.innerHTML=calY>=2027?['S1','S2','S3'].map(chip).join('')+'<span>Team White · 08:00–17:00</span>':lg.dataset.classic;
+ }
   document.getElementById('calLbl').textContent=MRO[calM]+' '+calY;
   const grid=document.getElementById('calGrid');grid.innerHTML='';
   DRO.forEach(d=>{const el=document.createElement('div');el.className='caldow';el.textContent=d;grid.appendChild(el);});
@@ -1574,6 +1697,11 @@ function renderCal(){
 //  MY LEAVE
 // ═══════════════════════════════════════════════════
 function renderLeave(){
+ const notice=document.getElementById('leaveRule');
+ if(notice){
+  if(!notice.dataset.old)notice.dataset.old=notice.innerHTML;
+  notice.innerHTML=shiftGroup(getTeam(cu.team))?'Un schimb de 8 ore consumă o zi de concediu, inclusiv S3. Weekendurile și sărbătorile nu se scad.':notice.dataset.old;
+ }
   const used=usedDays(cu.id),rem=remDays(cu);
   document.getElementById('lvTot').textContent=cu.leaveDays;
   document.getElementById('lvUsd').textContent=used;
@@ -1605,7 +1733,7 @@ function calcLeave(){
   // Holidays are allowed as start/end - they just don't count as CO days
   const rem=remDays(cu);
   // Admin sau Team White — program L-V
-  if(cu.type==='lv'||cu.type==='admin'){
+  if(rosterAt(cu,sStr).type==='lv'&&rosterAt(cu,eStr).type==='lv'||cu.type==='admin'){
     let c=0,rows='';const tmp=pd(sStr),e=pd(eStr);
     while(tmp<=e){const dw=tmp.getDay(),ok=dw!==0&&dw!==6&&!isHoliday(tmp);if(ok)c++;
       const isHol2=isHoliday(tmp);
@@ -1617,15 +1745,15 @@ function calcLeave(){
     txt.innerHTML=`<strong style="color:var(--wht)">Team White</strong> — zile L-V: <strong style="color:${ok2?'var(--fre)':'var(--ngt)'}">${c}</strong> | Rămase: <strong style="color:${ok2?'var(--fre)':'var(--ngt)'}">${rem-c}</strong>`;
     box.dataset.days=c;box.dataset.valid=ok2?'1':'0';box.dataset.sht='LV';return;
   }
-  const t=cu.team?getTeam(cu.team):null;
+  const t=getTeam(rosterAt(cu,sStr).team)||getTeam(rosterAt(cu,eStr).team);
   if(!t){txt.innerHTML='⚠️ Echipa ta nu a fost configurată de admin.';txt.style.color='var(--ngt)';box.dataset.valid='0';mini.innerHTML='';return;}
   let total=0,rows='',cnt={D:0,N:0,F:0};
   const tmp=pd(sStr),e=pd(eStr);
   while(tmp<=e){
-    const s=getShift(t,tmp);const isHolDay=isHoliday(tmp);
+    const person=rosterAt(cu,toSLocal(tmp));const s=person.type==='lv'?lvShift(tmp):getShift(getTeam(person.team)||t,tmp);const isHolDay=isHoliday(tmp);
     let cost=0;
     if(!isHolDay){
-      if(s==='D') cost=1;
+      if(slots[s]||s==='D'||s==='LV') cost=1;
       else if(s==='N'){
         // Check if exit day (next day) is a public holiday → deduce only 1
         const nextDay=new Date(tmp);nextDay.setDate(nextDay.getDate()+1);
@@ -1641,7 +1769,7 @@ function calcLeave(){
     const holBg=isHolDay?'#fef3c7':'';const holTx=isHolDay?'#92400e':'';
     const chipH=isHolDay
       ?`<span class="chip" style="background:#fef3c7;color:#92400e;font-size:12px;padding:3px 8px">🔴 ${getHolidayName(tmp)} −0z</span>`
-      :s==='D'?`<span class="chip cD" style="background:${bgCol};color:${txCol};font-size:12px;padding:3px 8px">☀ Zi −1z</span>`
+      :slots[s]||s==='LV'?chip(s)+' −1z':s==='D'?`<span class="chip cD" style="background:${bgCol};color:${txCol};font-size:12px;padding:3px 8px">☀ Zi −1z</span>`
       :s==='N'?`<span class="chip cN" style="background:${bgCol};color:${txCol};font-size:12px;padding:3px 8px">🌙 Noapte −${cost}z</span>`
       :`<span class="chip cF" style="background:${bgCol};color:${txCol};font-size:12px;padding:3px 8px">💤 Liber</span>`;
     rows+=`<div style="display:flex;align-items:center;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--brd)"><span style="font-size:13px;color:var(--dim)">${DRO[tmp.getDay()]} ${tmp.getDate()}.${String(tmp.getMonth()+1).padStart(2,'0')}</span>${chipH}</div>`;
@@ -1650,12 +1778,14 @@ function calcLeave(){
   if(total===0){txt.innerHTML='ℹ️ Perioada conține doar zile libere — nu se deduc zile.';txt.style.color='var(--dim)';box.dataset.valid='0';return;}
   const ok=total<=rem;
   let parts=[];
+  if(cnt.LV)parts.push('L-V × '+cnt.LV);
+  for(const code of Object.keys(slots))if(cnt[code])parts.push(code+' × '+cnt[code]);
   if(cnt.D>0)parts.push(`<span style="color:var(--day)">☀ Zi ×${cnt.D}</span> = ${cnt.D}z`);
   if(cnt.N>0)parts.push(`<span style="color:var(--ngt)">🌙 Noapte ×${cnt.N}</span> = ${cnt.N*2}z`);
   if(cnt.F>0)parts.push(`<span style="color:var(--fre)">Liber ×${cnt.F}</span> = 0z`);
   txt.innerHTML=`${parts.join(' + ')} → <strong style="color:${ok?'var(--fre)':'var(--ngt)'}">${total} zile deduse</strong><br><span style="color:var(--mut);font-size:12px">Disponibil: ${rem} | Rămase: <strong style="color:${ok?'var(--fre)':'var(--ngt)'}">${rem-total}</strong></span>`;
   box.dataset.days=total;box.dataset.valid=ok?'1':'0';
-  box.dataset.sht=cnt.D>0&&cnt.N>0?'MIX':cnt.N>0?'N':'D';
+  box.dataset.sht=(cnt.S1||cnt.S2||cnt.S3)?'S8':cnt.D>0&&cnt.N>0?'MIX':cnt.N>0?'N':'D';
 }
 
 async function submitLeave(){
@@ -1770,12 +1900,12 @@ function calcEditLeave(){
   const u=users.find(x=>x.id===r.uid);
   // Calc new days
   let total=0;
-  if(u.type==='lv'||u.type==='admin'){
+  if(rosterAt(u,sStr).type==='lv'&&rosterAt(u,eStr).type==='lv'||u.type==='admin'){
     const d=pd(sStr),e=pd(eStr);
-    while(d<=e){if(d.getDay()!==0&&d.getDay()!==6)total++;d.setDate(d.getDate()+1);}
+    while(d<=e){if(d.getDay()!==0&&d.getDay()!==6&&!isHoliday(d))total++;d.setDate(d.getDate()+1);}
   }else{
     const t=getTeam(u.team);
-    if(t){const d=pd(sStr),e=pd(eStr);while(d<=e){const s=getShift(t,d);if(!isHoliday(d))total+=s==='D'?1:s==='N'?2:0;d.setDate(d.getDate()+1);}}
+    if(t){const d=pd(sStr),e=pd(eStr);while(d<=e){const person=rosterAt(u,toSLocal(d));const s=person.type==="lv"?lvShift(d):getShift(getTeam(person.team)||t,d);if(!isHoliday(d))total+=slots[s]||s==='LV'||s==='D'?1:s==='N'?2:0;d.setDate(d.getDate()+1);}}
   }
   // Available = current balance + old days (since we'll recalculate)
   const used=leaves.filter(x=>x.uid===u.id&&x.status==='Approved'&&x.id!==editingLeaveId).reduce((s,x)=>s+x.days,0);
@@ -1906,6 +2036,7 @@ async function saveEmp(){
   const user=document.getElementById('eU').value.trim(),pass=document.getElementById('eP').value;
   const type=document.getElementById('eType').value,team=type==='shift'?document.getElementById('eTeam').value:'white';
   const days=parseInt(document.getElementById('eDays').value)||21;
+  if(getTeam(team)?.rotating2027&&toSLocal(new Date())<cutover){toast('Echipele noi se activează în ianuarie.','err');return;}
   if(!fn||!ln||!user||!pass){toast('Completează toate câmpurile!','err');return;}
   if(users.find(u=>u.user===user)){toast('Username deja existent!','err');return;}
   const btn=document.getElementById('saveEmpBtn');btn.innerHTML='<div class="spin"></div>';btn.disabled=true;
@@ -1936,10 +2067,16 @@ function openEdit(id){
 }
 
 async function saveEdit(){
-  const u=users.find(x=>x.id===editUid);if(!u)return;
+  const old=users.find(x=>x.id===editUid);if(!old)return;
+  const u={...old};
   u.name=document.getElementById('edNm').value.trim()||u.name;
   u.type=document.getElementById('edType').value;
   u.team=u.type==='shift'?document.getElementById('edTeam').value:'white';
+  if(String(old.team)!==String(u.team)||old.type!==u.type){
+    const until=toSLocal(new Date());
+    if(getTeam(u.team)?.rotating2027&&until<'2027-01-01'){toast('Mutările în A/B/C încep la 1 ianuarie 2027.','err');return;}
+    u.teamHistory=[...(old.teamHistory||[]),{team:old.team,type:old.type,until}];
+  }
   const edDaysVal=parseInt(document.getElementById('edDays').value,10);
   u.leaveDays=isNaN(edDaysVal)?u.leaveDays:edDaysVal;
   u.isLeader=document.getElementById('edLeader').checked;
@@ -1948,7 +2085,7 @@ async function saveEdit(){
   if(newPin)u.pin=newPin;
   const btn=document.getElementById('saveEditBtn');btn.innerHTML='<div class="spin"></div>';btn.disabled=true;
   try{
-    await gsCall({action:'updateUser',user:u});cacheLocal();
+    await gsCall({action:'updateUser',user:u});Object.assign(old,u);cacheLocal();
     closeMod('editMod');toast('✅ Angajat actualizat!','ok');renderAEmp();populateCalSel();
   }catch(e){toast('⚠ Eroare: '+e.message,'err');}
   btn.innerHTML='💾 Salvează';btn.disabled=false;
@@ -1958,25 +2095,26 @@ async function saveEdit(){
 //  ADMIN: TEAMS
 // ═══════════════════════════════════════════════════
 function renderATeams(){
+  rosterPanel();
   const today=new Date();today.setHours(0,0,0,0);
   const tcs={'1':'t1','2':'t2','3':'t3','4':'t4'};
   document.getElementById('teamsGrid').innerHTML=scopedTeams().filter(t=>t.type==='shift').map(t=>{
     const sh=getShift(t,today);
-    const shc={D:'var(--day)',N:'var(--ngt)',F:'var(--fre)'}[sh]||'var(--mut)';
+    const shc={S1:'var(--txt)',S2:'var(--txt)',S3:'var(--txt)',D:'var(--day)',N:'var(--ngt)',F:'var(--fre)'}[sh]||'var(--mut)';
     const cls=tcs[t.id]||'tX';
-    const mbs=users.filter(u=>u.team===t.id);
+    const mbs=users.map(u=>t.rotating2027?plannedUser(u,cutover):u).filter(u=>u.team===t.id);
     const mhtml=mbs.length?mbs.map(u=>`<div style="display:flex;align-items:center;gap:6px;margin-bottom:5px">${av(u)}<span style="font-size:13px">${u.name}</span></div>`).join(''):`<div style="font-size:12px;color:var(--mut)">Fără membri</div>`;
-    const refNote=t.refDate?`<div style="font-size:11px;color:var(--mut);margin-top:2px">Ref: ${t.refDate}</div>`:`<div style="font-size:11px;color:rgba(239,68,68,.7);margin-top:2px">⚠ Configurează ciclul</div>`;
+    const refNote=shiftGroup(t)?'<div>3 → 2 → 1 · 8 ore</div>':t.refDate?`<div style="font-size:11px;color:var(--mut);margin-top:2px">Ref: ${t.refDate}</div>`:`<div style="font-size:11px;color:rgba(239,68,68,.7);margin-top:2px">⚠ Configurează ciclul</div>`;
     return`<div class="tcard">
       <div class="tcard-top">
         <div><span class="tbdg ${cls}">${tDisplayName(t)}</span>${t.note?`<div style="font-size:11px;color:var(--mut);margin-top:3px">${t.note}</div>`:''}${refNote}</div>
-        <div style="text-align:right"><div style="font-size:15px;font-weight:700;color:${shc}">${{D:'☀️ Zi',N:'🌙 Noapte',F:'💤 Liber'}[sh]||'—'}</div><div style="font-size:11px;color:var(--mut)">azi</div></div>
+        <div style="text-align:right"><div style="font-size:15px;font-weight:700;color:${shc}">${shiftLbl(sh)}</div><div style="font-size:11px;color:var(--mut)">azi</div></div>
       </div>
       <div class="divider" style="margin:10px 0"></div>
       <div style="font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">Membri (${mbs.length})</div>
       ${mhtml}
       <div class="divider" style="margin:10px 0"></div>
-      <div class="abs">
+      <div class="abs" style="${plan2027()&&shiftGroup(t)?'display:none':''}">
         <button class="btn bgh bsm" onclick="openTeamMod('${t.id}')">✏️ Redenumire</button>
         <button class="btn bgh bsm" onclick="openCfg('${t.id}')">⚙️ Ciclu</button>
         <button class="btn bdn bsm" onclick="delTeam('${t.id}')">✕</button>
@@ -2063,6 +2201,7 @@ async function saveTeam(){
   closeMod('teamMod');toast('✅ '+finalName+' creat!','ok');renderATeams();
 }
 async function delTeam(tid){
+  if(plan2027()&&['A','B','C','1','2','3','4'].includes(String(tid))||users.some(u=>u.teamHistory?.some(h=>String(h.team)===String(tid)))){toast('Echipă folosită de planificare sau istoric.','err');return;}
   if(users.filter(u=>u.team===tid).length>0){toast('⚠ Mută mai întâi toți membrii!','err');return;}
   const tDel=getTeam(tid);
   if(!confirm('Ștergi '+tDisplayName(tDel)+'?'))return;
@@ -2691,7 +2830,7 @@ function renderCondica(){
     const outDisplay=p.outTime?`<div style="line-height:1.4">${_odl}<span style="font-size:13px;color:var(--ngt);font-weight:600">${p.outTime}</span></div>`:`<span style="color:var(--mut)">—</span>`;
     // Suspect duration check
     const dur2=p.outTime?calcDurH(p.inTime,p.outTime):null;
-    const isLV2=u&&(u.type==='lv'||u.type==='admin');
+    const isLV2=shortSchedule(p,u);
     const minH2=isLV2?6:10, maxH2=isLV2?12:14;
     const isSusp=dur2!==null&&(dur2<minH2||dur2>maxH2);
     const suspLbl=isSusp?(dur2<minH2?`durată scurtă (${Math.round(dur2*10)/10}h)`:`durată lungă (${Math.round(dur2*10)/10}h)`):'';
@@ -2713,8 +2852,8 @@ function renderCondica(){
 
 // ── ALERT PONTAJ ACTIONS ─────────────────────────────────────
 async function addPontajFromAlert(uid, date, uname, shift){
-  const defaultIn=shift==='N'?'19:00':shift==='D'?'07:00':'07:00';
-  const defaultOut=shift==='N'?'07:00':shift==='D'?'19:00':'16:00';
+  const defaultIn=slots[shift]?slots[shift][0]:shift==='LV'?'08:00':shift==='N'?'19:00':shift==='D'?'07:00':'07:00';
+  const defaultOut=slots[shift]?slots[shift][1]:shift==='LV'?'17:00':shift==='N'?'07:00':shift==='D'?'19:00':'16:00';
   const inTime=prompt(`Adaugă pontaj pentru ${uname} pe ${date}\nOra intrare (HH:MM):`, defaultIn);
   if(!inTime||!inTime.match(/^\d{2}:\d{2}$/)){if(inTime!==null)toast('Format invalid! Folosește HH:MM','err');return;}
   const outTime=prompt(`Ora ieșire (HH:MM):`, defaultOut);
@@ -2991,7 +3130,7 @@ function setTeamPeriod(mode){
   // Update content
   const tsEl=document.getElementById('teamStatusToday');
   if(!tsEl)return;
-  const shiftTeams=scopedTeams().filter(t=>t.type==='shift');
+  const shiftTeams=scopedTeams().filter(t=>t.type==='shift'&&(!plan2027()||(toSLocal(new Date())>=cutover?shiftGroup(t):!shiftGroup(t))));
   if(mode==='azi'){
     renderTeamStatusToday();
   }else{
@@ -3040,7 +3179,7 @@ function renderTeamGrid(teams, mode){
       const bg=isToday?'rgba(42,122,59,.1)':'';
       let cell='';
       if(isHol){cell=`<span style="color:#d97706;font-size:13px">★</span>`;}
-      else if(sh==='D'){cell=`<span style="color:#2563eb;font-weight:900;font-size:13px">☀</span>`;}
+      else if(slots[sh]){cell='<b>'+sh+'</b>';}else if(sh==='D'){cell=`<span style="color:#2563eb;font-weight:900;font-size:13px">☀</span>`;}
       else if(sh==='N'){cell=`<span style="color:#dc2626;font-weight:900;font-size:13px">🌙</span>`;}
       else{cell=`<span style="color:#9ca3af;font-size:10px">·</span>`;}
       html+=`<td style="text-align:center;padding:3px 2px;background:${bg}">${cell}</td>`;
@@ -3094,7 +3233,7 @@ function renderShiftCals(){
   if(!grid||!lbl)return;
   lbl.textContent=MRO[scM]+' '+scY;
 
-  const shiftTeams=scopedTeams().filter(t=>t.type==='shift');
+  const shiftTeams=scopedTeams().filter(t=>t.type==='shift'&&(!plan2027()||(scY>=2027?shiftGroup(t):!shiftGroup(t))));
   if(!shiftTeams.length){grid.innerHTML='<div style="color:var(--mut);font-size:13px">Nicio echipă rotativă configurată.</div>';return;}
 
   const today=new Date();today.setHours(0,0,0,0);
@@ -3127,6 +3266,8 @@ function renderShiftCals(){
 
       if(isHol){
         mark=`<span class="sc-HOL">★</span>`;
+      } else if(slots[sh]){
+        mark='<strong title="'+shiftLbl(sh)+'" style="background:'+slots[sh][2]+';color:'+slots[sh][3]+';padding:2px 4px;border-radius:4px">'+sh+'</strong>';
       } else if(sh==='D'){
         mark=`<span class="sc-D">✕</span>`;
       } else if(sh==='N'){
@@ -3149,12 +3290,11 @@ function renderShiftCals(){
     return`<div>
       <div class="shift-cal-title">
         <span class="tbdg ${tCls}">${tDisplayName(t)}</span>
-        <span style="font-size:10px;color:var(--mut)">${t.refDate?'':'⚠ neconfigurat'}</span>
+        <span style="font-size:10px;color:var(--mut)">${shiftGroup(t)?'3 → 2 → 1':t.refDate?'':'⚠ neconfigurat'}</span>
       </div>
       <div class="shift-cal-grid">${cells}</div>
       <div style="display:flex;gap:10px;margin-top:6px;font-size:10px">
-        <span><span style="color:#2563eb;font-weight:900">✕</span> Zi</span>
-        <span><span style="color:#dc2626;font-weight:900">✕</span> Noapte</span>
+        ${shiftGroup(t)?'S1 06–14 · S2 14–22 · S3 22–06':'☀ Zi · 🌙 Noapte'}
         <span><span style="color:#d97706">★</span> Sărbătoare</span>
       </div>
     </div>`;
@@ -3209,7 +3349,7 @@ function detectAlerts(){
     const scopedEmps=scopedUsers();
     scopedEmps.forEach(u=>{
       const sh=uShift(u,d);
-      const shouldWork=sh==='D'||sh==='N'||sh==='LV';
+      const shouldWork=!!slots[sh]||sh==='D'||sh==='N'||sh==='LV';
       if(!shouldWork)return;
       // L-V: don't flag on public holidays (shift workers may still work)
       if(sh==='LV'&&isHoliday(d))return;
@@ -3236,7 +3376,7 @@ function detectAlerts(){
         }
         const dur=calcDurH(p.inTime,p.outTime);
         // 3. Durată suspectă — prag diferit per tip tură
-        const isLV=(sh==='LV');
+        const isLV=shortSchedule(p,u);
         const shortMin=isLV?6:10;  // LV: sub 6h suspect; Ture: sub 10h suspect
         const longMax=isLV?10:14;  // LV: peste 10h suspect; Ture: peste 14h suspect
         if(dur<shortMin){
@@ -3425,7 +3565,7 @@ async function sendEmail(data, toOverride){
   if(!EJ.key||!EJ.svc||!EJ.tpl)return;
   try{
     emailjs.init(EJ.key);
-    const si=data.shiftT==='N'?'Noapte (2z/schimb)':data.shiftT==='MIX'?'Zi + Noapte':data.shiftT==='LV'?'L-V':'Zi (1z/schimb)';
+    const si=data.shiftT==='S8'?'Schimburi de 8 ore':data.shiftT==='N'?'Noapte (2z/schimb)':data.shiftT==='MIX'?'Zi + Noapte':data.shiftT==='LV'?'L-V':'Zi (1z/schimb)';
     const dest=toOverride||EJ.to;
     await emailjs.send(EJ.svc,EJ.tpl,{to_email:dest,subject:data.subject||'Cerere concediu nouă',employee_name:data.empName,team:data.team,start_date:data.start,end_date:data.end,days:data.days,shift_type:si,leave_type:data.type,note:data.note||'—'});
   }catch(e){console.warn('Email err',e);}
@@ -3462,8 +3602,8 @@ function openManualPontaj(preUid, preDate){
   const today=toSLocal(new Date());
   document.getElementById('mpDate').value=preDate||today;
   document.getElementById('mpDate').max=today;
-  document.getElementById('mpIn').value='07:00';
-  document.getElementById('mpOut').value='19:00';
+  const selected=scopedUsers().find(x=>String(x.id)===sel.value);const timing=selected&&slots[uShift(selected,pd(preDate||today))]|| (selected?.type==='lv'?['08:00','17:00']:['07:00','19:00']);document.getElementById('mpIn').value=timing[0];
+  document.getElementById('mpOut').value=timing[1];
   document.getElementById('mpReason').value='';
   openMod('manualPontajMod');
 }
@@ -3531,3 +3671,4 @@ init();
 </script>
 </body>
 </html>
+
