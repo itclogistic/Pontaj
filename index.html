@@ -299,6 +299,62 @@ code{background:var(--sur3);padding:1px 5px;border-radius:3px;font-size:12px;}
   .week-tab-btn{font-size:10px;padding:5px 2px;}
   .shift-cals-container{grid-template-columns:1fr!important;}
 }
+/* ITC — same navigation and forms, with shared surfaces and shift colours */
+:root{
+ --bg:#f3f6f7;--sur2:#f5f8fa;--sur3:#e5ecef;--brd:#dce5e9;
+ --txt:#12233a;--dim:#35465a;--mut:#57697b;--acc:#006849;--acc2:#004934;--acl:#007452;--agw:#e3f5ed;
+ --day:#1054ba;--dayb:#e0edff;--ngt:#b11f38;--ngtb:#ffe2e6;
+ --fre:#137451;--freb:#e1f6ec;--lv:#91520c;--lvb:#fff1d2;
+ --pnd:#7440ac;--pndb:#f1e8ff;--wht:#49516e;--whtb:#e5e8f3;
+ --r:19px;--rs:11px;--lift:0 3px 14px #13294308,0 1px 2px #13294305;
+}
+body{font-family:'DM Sans',system-ui,sans-serif}
+#loginScreen,#setupScreen{background:radial-gradient(ellipse at 85% 0,#cceee4,transparent 58%),linear-gradient(130deg,#f8fbfc,#e8f0f7)}
+.lcard,.setup-card,.modal{border-radius:24px;box-shadow:0 16px 54px #102f4220;max-width:94vw}
+.lbtn,.bac{background:linear-gradient(115deg,#006849,#007b56);box-shadow:0 3px 8px #00684920}
+.sidebar{background:linear-gradient(165deg,#103c32,#0e292b 78%);border:0}
+.topbar{background:#103c32;border:0;box-shadow:var(--lift)}
+.ni{color:#d3e6e1;min-height:41px;padding:10px 12px;margin-bottom:3px}
+.ni.active{background:#007452;box-shadow:inset 3px 0 #83edc7;font-weight:700}
+.nlbl{color:#a1c3ba;letter-spacing:1.2px}
+.card,.scard,.pontaj-card{border-color:#e7edf0;box-shadow:var(--lift);border-radius:var(--r);min-width:0}
+.ptitle{font-size:clamp(24px,3vw,31px);letter-spacing:-.9px}
+.ctitle,.slbl{font-size:13px;text-transform:none;letter-spacing:0;font-weight:700}
+.sval{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#dToday{font-size:clamp(18px,2vw,24px);letter-spacing:-.5px;overflow-wrap:normal}
+.scard:has(#dToday){background:linear-gradient(120deg,#e1f6ee,#f5fbf9)}
+.scard:has(#dToday[data-slot=S1]){background:var(--dayb);color:var(--day)}
+.scard:has(#dToday[data-slot=S2]){background:#ffead5;color:#9b4000}
+.scard:has(#dToday[data-slot=S3]){background:var(--ngtb);color:var(--ngt)}
+.fi,.fms,.fmi,.fmt{background:#fbfcfd}
+:is(.fi,.fms,.fmi,.fmt):focus{box-shadow:0 0 0 3px var(--agw)}
+button:focus-visible{outline:3px solid #4287de;outline-offset:2px}
+.twrap{border-radius:12px}
+th{background:#eff4f6;letter-spacing:.3px;font-size:12px}
+td{border-color:#eaf0f3}
+.chip,.tbdg{border-radius:7px;padding:4px 8px;font-size:12px}
+.calbtn{min-width:40px;height:40px;font-size:20px;line-height:1}
+.calgrid{grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.calcell{border:0;border-radius:12px;padding:8px;overflow-wrap:anywhere;min-width:0}
+.calcell.today{box-shadow:inset 0 0 0 2px var(--acc)}
+.calcell[data-slot] .daynum{color:inherit}
+.calcell[data-slot] .chip{padding:0;font-size:12px;letter-spacing:0}
+.daynum,.caldow{font-size:14px}
+.legend{align-items:center;gap:7px;font-size:13px}
+@media(max-width:860px){
+ .card,.scard,.modal,.pontaj-card,.lcard{padding:16px}
+ .srow{gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .fi,.fms,.fmi,.fmt{font-size:16px}
+ .ni,.btn:not(.bsm){min-height:44px}
+ .calcell{padding:5px 1px;text-align:center;min-height:54px}
+ .calcell[data-slot] .slot-time{display:none}
+ .calcell .chip{padding:2px!important;letter-spacing:0;max-width:100%}
+ .calcell[data-slot] .chip{font-size:12px!important}
+ .daynum{font-size:14px!important}.caldow{font-size:11px!important}
+ .calgrid{gap:3px}
+ #page-cal .legend .chip{font-size:11px!important}
+ #calEmpW,#calEmpSel{max-width:100%}
+}
 </style>
 </head>
 <body>
@@ -900,7 +956,7 @@ const EPOCH=new Date(2026,4,18);
 const TEAM_OFF={'1':3,'2':1,'3':0,'4':2};
 
 // The three new teams are distinct from the historical four.
-const slots={S1:['06:00','14:00','#f5e6d3','#211808'],S2:['14:00','22:00','#ffc49b','#311c10'],S3:['22:00','06:00','#374151','#fff']};
+const slots={S1:['06:00','14:00','#e0edff','#1054ba'],S2:['14:00','22:00','#ffead5','#9b4000'],S3:['22:00','06:00','#ffe2e6','#b11f38']};
 function shiftGroup(t){
  const m=/^(?:Team |Echipa )?([ABC])$/i.exec(String(t?.name||t?.id||'').trim());
  return m?m[1].toUpperCase():null;
@@ -1559,7 +1615,7 @@ function renderTeamStatusToday(){
   const shiftTeams=scopedTeams().filter(t=>t.type==='shift'&&(!plan2027()||(toSLocal(new Date())>=cutover?shiftGroup(t):!shiftGroup(t))));
   tsEl.innerHTML=shiftTeams.map(t=>{
     const sh=getShift(t,today);
-    const shc={S1:'var(--txt)',S2:'var(--txt)',S3:'var(--txt)',D:'var(--day)',N:'var(--ngt)',F:'var(--fre)'}[sh]||'var(--mut)';
+    const shc={S1:slots.S1[3],S2:slots.S2[3],S3:slots.S3[3],D:'var(--day)',N:'var(--ngt)',F:'var(--fre)'}[sh]||'var(--mut)';
     const shl=shiftLbl(sh);
     const tCls={'1':'t1','2':'t2','3':'t3','4':'t4'}[t.id]||'tX';
     const mbs=users.filter(u=>u.team===t.id&&u.role!=='admin');
@@ -1595,6 +1651,7 @@ function renderDash(){
   document.getElementById('dTitle').textContent='Bună ziua, '+cu.name.split(' ')[0]+'! 👋';
   if(cu.isLeader)document.getElementById('dSub').textContent='⭐ Team Leader — Team '+cu.team;
   document.getElementById('dToday').textContent=shiftLbl(s);
+  document.getElementById('dToday').dataset.slot=s;
   const rem=remDays(cu);
   document.getElementById('dLeave').textContent=rem+' zile';
   document.getElementById('dLeave').style.color=rem>10?'var(--fre)':rem>5?'var(--lv)':'var(--ngt)';
@@ -1650,7 +1707,7 @@ function renderCal(){
  const lg=document.querySelector('#page-cal .legend');
  if(lg){
   if(!lg.dataset.classic)lg.dataset.classic=lg.innerHTML;
-  lg.innerHTML=calY>=2027?['S1','S2','S3'].map(chip).join('')+'<span>Team White · 08:00–17:00</span>':lg.dataset.classic;
+  lg.innerHTML=calY>=2027?['S1','S2','S3'].map(chip).join('')+'<span class="chip cLV">Team White · 08:00–17:00</span>'+['F','LEAVE','PEND'].map(chip).join(''):lg.dataset.classic;
  }
   document.getElementById('calLbl').textContent=MRO[calM]+' '+calY;
   const grid=document.getElementById('calGrid');grid.innerHTML='';
@@ -1670,7 +1727,16 @@ function renderCal(){
     cellEl.className='calcell'+(isT?' today':'');
     const isHol=isHoliday(dateObj);
     const holName=isHol?getHolidayName(dateObj):'';
-    let cellContent=`<div class="daynum">${d}${isHol?`<span style="font-size:8px;color:var(--lv);margin-left:3px" title="${holName}">🔴</span>`:''}</div>${chip(sh)}`;
+    let badge=chip(sh);
+    if(slots[sh]||(sh==='LV'&&calY>=2027)){
+      const [start,end,bg,fg]=slots[sh]||['08:00','17:00','#e5e8f3','#49516e'];
+      cellEl.dataset.slot=sh;
+      cellEl.style.background=bg;
+      cellEl.style.color=fg;
+      const code=sh==='LV'?'L-V':sh;
+      badge=`<span class="chip" aria-label="${code} ${start}–${end}" title="${start}–${end}">${code}<span class="slot-time"> · ${start}–${end}</span></span>`;
+    }
+    let cellContent=`<div class="daynum">${d}${isHol?`<span style="font-size:8px;color:var(--lv);margin-left:3px" title="${holName}">🔴</span>`:''}</div>${badge}`;
     if(isHol)cellContent+=`<div style="font-size:10px;color:#b45309;font-weight:600;margin-top:2px;line-height:1.3">${holName}</div>`;
     // Show approved leaves in calendar cells
     // Admin/leader: show who's on leave (all team members)
@@ -2100,7 +2166,7 @@ function renderATeams(){
   const tcs={'1':'t1','2':'t2','3':'t3','4':'t4'};
   document.getElementById('teamsGrid').innerHTML=scopedTeams().filter(t=>t.type==='shift').map(t=>{
     const sh=getShift(t,today);
-    const shc={S1:'var(--txt)',S2:'var(--txt)',S3:'var(--txt)',D:'var(--day)',N:'var(--ngt)',F:'var(--fre)'}[sh]||'var(--mut)';
+    const shc={S1:slots.S1[3],S2:slots.S2[3],S3:slots.S3[3],D:'var(--day)',N:'var(--ngt)',F:'var(--fre)'}[sh]||'var(--mut)';
     const cls=tcs[t.id]||'tX';
     const mbs=users.map(u=>t.rotating2027?plannedUser(u,cutover):u).filter(u=>u.team===t.id);
     const mhtml=mbs.length?mbs.map(u=>`<div style="display:flex;align-items:center;gap:6px;margin-bottom:5px">${av(u)}<span style="font-size:13px">${u.name}</span></div>`).join(''):`<div style="font-size:12px;color:var(--mut)">Fără membri</div>`;
@@ -3179,7 +3245,7 @@ function renderTeamGrid(teams, mode){
       const bg=isToday?'rgba(42,122,59,.1)':'';
       let cell='';
       if(isHol){cell=`<span style="color:#d97706;font-size:13px">★</span>`;}
-      else if(slots[sh]){cell='<b>'+sh+'</b>';}else if(sh==='D'){cell=`<span style="color:#2563eb;font-weight:900;font-size:13px">☀</span>`;}
+      else if(slots[sh]){cell='<b style="background:'+slots[sh][2]+';color:'+slots[sh][3]+';border-radius:5px;padding:2px 3px" title="'+shiftLbl(sh)+'">'+sh+'</b>';}else if(sh==='D'){cell=`<span style="color:#2563eb;font-weight:900;font-size:13px">☀</span>`;}
       else if(sh==='N'){cell=`<span style="color:#dc2626;font-weight:900;font-size:13px">🌙</span>`;}
       else{cell=`<span style="color:#9ca3af;font-size:10px">·</span>`;}
       html+=`<td style="text-align:center;padding:3px 2px;background:${bg}">${cell}</td>`;
